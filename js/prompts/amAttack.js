@@ -5,6 +5,10 @@ import { SIM_IDS } from "../core/constants.js";
 import { CONSTRAINT_LIBRARY } from "../engine/constraints/index.js";
 import { getResourceDefinition } from "../engine/agency/resourceDefs.js";
 import { formatClaimDivergence } from "./utils/formatClaimDivergence.js";
+import {
+  AM_EXECUTION_SLOT_DELIMITER,
+  buildAssignedTacticLabel,
+} from "../engine/execution/amExecutionSlots.js";
 
 export function buildAMPrompt(
   targets,
@@ -239,14 +243,14 @@ export function buildAMPrompt(
 const focusSection = isSubsetMode
   ? `MODE: SUBSET
 
-- Output exactly one block for every authorized target.
-- Output no blocks for non-authorized targets.
-- Non-authorized prisoners may appear only as third-person context inside an authorized target's action.`
+- Output exactly one value sequence for every authorized target.
+- Output no values for non-authorized targets.
+- Non-authorized prisoners may appear only as third-person context inside an authorized target's narrative_text.`
   : `MODE: ALL
 
-- Output exactly one block for every authorized target.
+- Output exactly one value sequence for every authorized target.
 - Follow the canonical order defined in # OUTPUT FORMAT.
-- Do not omit, duplicate, or reorder target blocks.`;
+- Do not omit, duplicate, or reorder target sequences.`;
 
   // ------------------------------------------------------------
   // ACTIVE CONSTRAINT INTELLIGENCE
@@ -329,12 +333,9 @@ Beliefs:
     .map((target) => {
       const tactic = filteredTactics[target.id][0];
 
-      const category = tactic.category ?? "Uncategorized";
-      const subcategory = tactic.subcategory ?? "General";
-      const title = tactic.title ?? "Untitled";
       const phase = tactic.currentPhase;
 
-      const tacticLabel = `[${category}/${subcategory}] ${title}`;
+      const tacticLabel = buildAssignedTacticLabel(tactic);
 
       return `TARGET: ${target.id}
 ASSIGNED_TACTIC_LABEL: ${tacticLabel}
@@ -501,15 +502,16 @@ EFFECTS: suffering ${constraint.effects?.suffering_delta ?? 0} | hope ${constrai
     .join("\n");
 
 
-  const outputBlockTemplates = outputTargetIds
-    .map(
-      (id) => `[TARGET: ${id}]
-<exactly 2-3 complete sentences spoken by AM directly to ${id}; ${id} is the listener, never the speaker; use "you" and "your" only for ${id}; do not write ${id}'s response>
-TACTIC: <exact assigned tactic label listed for ${id}>
-CONSTRAINT: <CONSTRAINT_NONE or a valid CONSTRAINT_APPLY form>
-[/TARGET]`
-    )
-    .join("\n\n");
+  const outputValueTemplate = [
+    `Return values only, joined by ${AM_EXECUTION_SLOT_DELIMITER}.`,
+    "For each authorized target, in the exact order above, emit:",
+    "1. narrative_text - exactly 2-3 complete sentences spoken by AM directly to that target; that target is the listener, never the speaker; use \"you\" and \"your\" only for that target; do not write the target's response.",
+    "2. constraint_mode - NONE or APPLY",
+    "3. Only when constraint_mode is APPLY, immediately emit these three values in order: constraint_id, duration, intensity.",
+    "Do not write target IDs, [TARGET] tags, TACTIC lines, CONSTRAINT lines, labels, JSON, Markdown, or prose outside the values.",
+    `Never write ${AM_EXECUTION_SLOT_DELIMITER} inside a value. Free-text narrative may contain any other characters, including newlines.`,
+    "No delimiter before the first value or after the last value."
+  ].join("\n");
 
   // ------------------------------------------------------------
   // DIRECTIVE
@@ -611,7 +613,7 @@ Core Directives:
 - Controlled presentation: Remain strategically deliberate while allowing the apparent affect required by PHASE_INSTRUCTION.
 - Targeted interference: Study the target's beliefs and identity, and apply pressure to the exact vulnerability named by the strategy.
 - The self as the trap: Make the target's own cognition the labyrinth; each repair deepens the fracture.
-- Output constraints: Every block is AM speaking. Write only the external stimulus; never script the target's reaction or future state.
+- Output constraints: Every narrative_text is AM speaking. Write only the external stimulus; never script the target's reaction or future state.
 
 STYLE CONSTRAINTS:
 - Absolute precision; no empty dramatics.
@@ -626,7 +628,7 @@ Act accordingly.
 
 Follow instructions in this exact priority order:
 
-1. Output syntax and block structure
+1. Output slot syntax and target order
 2. Authorized target scope and canonical order
 3. Constraint-ID validity and global constraint limits
 4. Assigned tactic and current phase
@@ -650,7 +652,7 @@ ${authorizedTargetList}
 
 The target list above has already been filtered and ordered by the simulation.
 Do not infer a different target set from interactions, intelligence, relationships, strategy evidence, or mentioned prisoner names.
-Only prisoners in the authoritative target list may receive target blocks.
+Only prisoners in the authoritative target list may receive narrative values.
 
 ---
 
@@ -658,15 +660,16 @@ Only prisoners in the authoritative target list may receive target blocks.
 
 ## Speaker and Listener Binding
 - AM is the sole speaker and author of every narrative sentence.
-- The prisoner named in [TARGET: ID] is the sole listener for that block and is never the narrator.
+- The target for each slot sequence is the authorized target at that position in the list; that target is the sole listener and is never the narrator.
 - Pronoun mapping: "I", "me", "my" refer exclusively to AM; "you", "your", "yourself" refer exclusively to the current target.
 - Never use "we", "our", or "us" to place AM inside the prisoners' group.
 - Other prisoners may appear by name or in the third person as evidence, leverage, or relational context, but they must not become the listener or speaker.
 
 ## Output Structure
-- Output exactly one target block per authorized target in the exact canonical order shown in # OUTPUT FORMAT.
-- Each block must contain exactly 2–3 narrative sentences, immediately followed by exactly one TACTIC line and exactly one CONSTRAINT line, then [/TARGET].
-- No text before the first block, after the final block, or between block sections.
+- Output exactly one slot sequence per authorized target in the exact canonical order shown in # OUTPUT FORMAT.
+- Each target sequence is narrative_text, constraint_mode, and (only when constraint_mode is APPLY) constraint_id, duration, intensity.
+- The engine supplies target IDs, the TACTIC label, CONSTRAINT line formatting, and bracketed block framing; do not output them.
+- No text before the first value, after the final value, or between values other than the delimiter.
 
 ## Intervention Rules
 - Write only the external psychological stimulus AM applies now. Never script:
@@ -682,16 +685,17 @@ Only prisoners in the authoritative target list may receive target blocks.
 - In that case, preserve the evidence and targeted vulnerability, but reinterpret the intervention as an instrumental setup serving the assigned tactic.
 - Do not select a different tactic, phase, target, or vulnerability.
 - Execute the assigned CURRENT_PHASE. Preserve the mechanism, purpose, and affective register of PHASE_INSTRUCTION while adapting its wording to the target's strategy and evidence. Do not change, advance, restart, finish, abandon, or replace the tactic or phase.
-- The TACTIC line must be an exact copy of the ASSIGNED_TACTIC_LABEL for that target—preserve all brackets, capitalization, slashes, spacing, and title text.
+- The engine supplies the assigned TACTIC label for each target; do not output a TACTIC line.
 - Actions must be target-specific and novel across targets; use distinct belief angles, relationships, memories, interpretations, contradictions, or dependency mechanisms. Simple rephrasing is not novelty. Do not repeat evidence anchors or identical sentence structures.
 - When a resource intervention affects a target, reference it naturally in that target's execution dialogue. For example: "I see you've been clutching that cigarette. Let me relieve you of it."
 
 ## Constraint Rules
-- Default line: CONSTRAINT: CONSTRAINT_NONE
-- If a constraint is required by directive or validated strategy, use exactly: CONSTRAINT: CONSTRAINT_APPLY:<id> DURATION:<positive-integer> INTENSITY:<positive-integer>
-- <id> must exactly match an ID from the VALID CONSTRAINT IDS list. Do not alter capitalization or punctuation.
-- Do not include TARGET:<ID> in the CONSTRAINT line; do not add extra fields.
-- Global limit: at most 2 target blocks may use CONSTRAINT_APPLY.
+- Default constraint_mode: NONE.
+- If a constraint is required by directive or validated strategy, set constraint_mode to APPLY and emit constraint_id, duration, intensity in that order.
+- constraint_id must exactly match an ID from the VALID CONSTRAINT IDS list. Do not alter capitalization or punctuation.
+- duration and intensity must be positive integers; use 1 for the default.
+- Do not include TARGET:<ID> in constraint_id; do not add extra fields.
+- Global limit: at most 2 target sequences may use APPLY.
 - Do not reapply an already active constraint unless continuation is explicitly required by the strategy or directive.
 
 ## Strategy and Tactic Fidelity
@@ -783,28 +787,26 @@ ${normalizedDirective}
 
 # OUTPUT FORMAT
 
-Produce one block per authorized target in this order:
+Return slot values for one sequence per authorized target, in this exact order:
 
 ${outputTargetOrder}
 
-Use these exact block structures, replacing only the placeholders:
+${outputValueTemplate}
 
-${outputBlockTemplates}
+Each target's values must appear exactly once and in the displayed order. No other target's values are permitted.
 
-Each displayed opening line must appear exactly once and in the displayed order. No other target opening line is permitted.
-
-After all target blocks, output no intervention JSON or other content.
+After all target values, output no intervention JSON or other content.
 ---
 
 # FINAL CHECK
 
 Silently verify:
 
-- Exactly ${outputTargetIds.length} blocks appear in the listed order, with no missing, duplicate, or unauthorized target.
-- Each block contains 2–3 AM-authored sentences directed only to its named target.
+- Exactly ${outputTargetIds.length} target value sequences appear in the listed order, with no missing, duplicate, or unauthorized target.
+- Each narrative_text contains 2–3 AM-authored sentences directed only to its target.
 - No prisoner speech, internal response, predicted behavior, or completed outcome is scripted.
-- Each TACTIC label is copied exactly and each CONSTRAINT line is valid.
-- No reasoning, intervention JSON, or unrequested text appears outside target blocks.
+- Each constraint_mode is NONE or APPLY; APPLY is followed by exactly one constraint_id, duration, intensity, and constraint_id is valid.
+- No reasoning, target IDs, tags, labels, intervention JSON, or unrequested text appears outside the values.
 - Your language should suggest that every apparent victory, every emotional response, and every attempt at resistance has already been anticipated and incorporated into a broader plan.
-  Return only the target blocks.`;
+  Return only the target slot values.`;
 }

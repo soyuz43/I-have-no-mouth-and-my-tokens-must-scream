@@ -4,6 +4,9 @@ import {
   SCRATCHPAD_OPERATION_TAGS,
   SCRATCHPAD_UPDATES_WRAPPER,
 } from "./protocol.js";
+import {
+  canonicalizeScratchpadCommsSlotResponse,
+} from "./slots.js";
 
 /*
 ============================================================
@@ -548,6 +551,25 @@ export function repairScratchpadCommsOutput(
   ) {
     changes.push(
       "removed_markdown_fences"
+    );
+  }
+
+  /*
+   * The model may return the compact slot transport instead of XML.
+   * Reconstruct the canonical XML-like transport once here so the
+   * existing repair ladder, parser, validator, and commit path stay
+   * unchanged. Invalid slot output is left untouched for the legacy
+   * repair ladder.
+   */
+  const canonicalSlotOutput =
+    canonicalizeScratchpadCommsSlotResponse(
+      working
+    );
+
+  if (canonicalSlotOutput) {
+    working = canonicalSlotOutput;
+    changes.push(
+      "canonicalized_slot_transport"
     );
   }
 

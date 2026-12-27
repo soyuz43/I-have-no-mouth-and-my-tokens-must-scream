@@ -1259,7 +1259,7 @@ test("the prompt states the enforced quantity range", () => {
 
   assert.match(
     prompt,
-    /quantity="INTEGER \(0 to 99\)"/
+    /RESOURCE_CLAIM: RESOURCE_CLAIM, about, definition, quantity, confidence, ref/
   );
   assert.match(
     prompt,

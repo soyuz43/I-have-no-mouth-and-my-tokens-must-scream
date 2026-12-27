@@ -31,25 +31,16 @@ const JOURNAL_TEXT =
   "I keep counting the cracks in the ceiling because the number " +
   "is the only thing that has not changed.";
 
-const STATS_JSON = JSON.stringify({
-  suffering_direction: "increased",
-  suffering_magnitude: 4,
-  hope_direction: "decreased",
-  hope_magnitude: 3,
-  sanity_direction: "unchanged",
-  sanity_magnitude: 0,
-  belief_deltas: {
-    escape_possible: -1,
-    others_trustworthy: 0,
-    self_worth: 0,
-    reality_reliable: 0,
-    guilt_deserved: 0,
-    resistance_possible: 0,
-    am_has_limits: 0
-  },
-  drives: { primary: null, secondary: null },
-  anchors: []
-});
+const STATS_SLOT_TEXT = [
+  "0",
+  "increased", "4",
+  "decreased", "3",
+  "unchanged", "0",
+  "escape_possible=-1",
+  "NONE", "NONE",
+  "0",
+  ""
+].join("<<<|>>>");
 
 function makeSim(id) {
   return {
@@ -139,7 +130,7 @@ function createMockFetch({ delayForSim } = {}) {
       }
     }
 
-    const text = isStats ? STATS_JSON : JOURNAL_TEXT;
+    const text = isStats ? STATS_SLOT_TEXT : JOURNAL_TEXT;
 
     return {
       ok: true,

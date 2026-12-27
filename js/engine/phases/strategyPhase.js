@@ -41,6 +41,10 @@ import {
   initializeTacticRuntime,
   recordTacticRuntimeExecutions
 } from "../execution/tacticRuntime.js";
+import {
+  buildAssignedTacticLabel,
+  canonicalizeAMExecutionSlotResponse
+} from "../execution/amExecutionSlots.js";
 
 import {
   resolveTacticAssignments
@@ -800,7 +804,27 @@ export async function stepExecuteAM(
       : targets.map((sim) => sim?.id)
   );
 
-  const executionText = String(amResponse ?? "").replace(/\r/g, "");
+  const rawExecutionText = String(amResponse ?? "").replace(/\r/g, "");
+
+  const tacticLabelsById = Object.fromEntries(
+    expectedTargetIds.map((id) => {
+      const tactic = tacticMap?.[id]?.[0];
+
+      return [
+        id,
+        tactic ? buildAssignedTacticLabel(tactic) : ""
+      ];
+    })
+  );
+
+  const executionText =
+    canonicalizeAMExecutionSlotResponse(
+      rawExecutionText,
+      {
+        expectedTargetIds,
+        tacticLabelsById
+      }
+    ) ?? rawExecutionText;
 
   const parsedExecution = parseAMTargets(
     executionText,
@@ -2071,12 +2095,28 @@ function capitalizeFirst(text) {
 
 function parseAMTargets(
   amText,
-  expectedTargetIds = []
+  expectedTargetIds = [],
+  options = {}
 ) {
   const actions = {};
 
-  const raw =
+  const expectedIds =
+    orderedSimIds(
+      expectedTargetIds
+    );
+
+  const original =
     String(amText || "");
+
+  const raw =
+    canonicalizeAMExecutionSlotResponse(
+      original,
+      {
+        expectedTargetIds: expectedIds,
+        tacticLabelsById:
+          options?.tacticLabelsById ?? {}
+      }
+    ) ?? original;
 
   const text = raw
     .replace(/\r/g, "")
@@ -2087,11 +2127,6 @@ function parseAMTargets(
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-
-  const expectedIds =
-    orderedSimIds(
-      expectedTargetIds
-    );
 
   /* ------------------------------------------------------------
      HELPERS

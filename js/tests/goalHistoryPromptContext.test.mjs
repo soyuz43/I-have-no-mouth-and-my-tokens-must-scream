@@ -77,7 +77,7 @@ test("stats prompt injects goal history as secondary forensic context", () => {
   assert.ok(prompt.includes("A terminal outcome alone never implies a psychological change."));
 });
 
-test("stats prompt schema contains only engine-consumed evidence fields", () => {
+test("stats prompt schema uses slot values with only engine-consumed fields", () => {
   const prompt = buildSimJournalStatsPrompt(
     G.sims.TED,
     "I still don't know what it means.",
@@ -94,15 +94,18 @@ test("stats prompt schema contains only engine-consumed evidence fields", () => 
   assert.ok(schemaEnd > schemaStart);
   assert.ok(!outputSchema.includes('"domain"'));
   assert.doesNotMatch(outputSchema, /"reason":\s*\{\s*"suffering"/);
-  assert.match(outputSchema, /"reason": \{\s*"beliefs"/);
+  assert.ok(outputSchema.includes("belief_reason — free text"));
+  assert.ok(outputSchema.includes("<<<|>>>"));
+  assert.ok(outputSchema.includes("observation_count"));
+  assert.ok(outputSchema.includes("belief_changes — sparse belief deltas only"));
   assert.ok(
     outputSchema.includes(
-      '"target": "escape_possible | others_trustworthy | self_worth | reality_reliable | guilt_deserved | resistance_possible | am_has_limits"'
+      "escape_possible | others_trustworthy | self_worth | reality_reliable | guilt_deserved | resistance_possible | am_has_limits"
     )
   );
 });
 
-test("stat parser accepts the trimmed forensic stats schema", () => {
+test("stat parser keeps accepting the legacy forensic stats JSON fallback", () => {
   const statsOutput = JSON.stringify({
     forensic_observations: [
       {

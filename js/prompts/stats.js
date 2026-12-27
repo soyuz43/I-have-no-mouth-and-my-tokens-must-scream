@@ -8,6 +8,16 @@ import {
   inventoriesDiffer,
 } from "./utils/formatInventoryContext.js";
 import { formatInventoryList } from "./utils/formatResourceLanguage.js";
+import {
+  STATS_SLOT_DELIMITER,
+  STATS_OBSERVATION_SOURCES,
+  STATS_OBSERVATION_TARGETS,
+  STATS_OBSERVATION_DIRECTIONS,
+  STATS_STAT_DIRECTIONS,
+  STATS_BELIEF_DELTA_KEYS,
+  STATS_MAX_OBSERVATIONS,
+  STATS_MAX_ANCHORS,
+} from "../engine/state/statsSlots.js";
 /**
  * Build the forensic-analysis prompt used to estimate
  * structured stat, belief, drive, and anchor changes
@@ -201,49 +211,41 @@ Ambiguity resolution:
   "Does this delta respect belief boundaries and magnitude rules?"  
   "Have I properly weighted constraint-induced strain without overriding journal evidence?"  
 
-**Output Schema** (return EXACTLY one valid JSON object, nothing else)  
-'''
-{
-  "forensic_observations": [
-    {
-      "source": "current_journal | am_action | constraint_context | goal_history | resource_belief",
-      "signal": "brief exact/paraphrased cue from evidence",
-      "target": "escape_possible | others_trustworthy | self_worth | reality_reliable | guilt_deserved | resistance_possible | am_has_limits",
-      "direction": "increase | decrease | unchanged | unobserved | unclear",
-      "confidence": 0.0,
-      "rationale": "why this cue does or does not support a state change"
-    }
-  ],
+**Output Schema** (return ONLY the slot values below, nothing else)
 
-  "suffering_direction": "increased | decreased | unchanged",
-  "suffering_magnitude": 0,
-  "hope_direction": "increased | decreased | unchanged",
-  "hope_magnitude": 0,
-  "sanity_direction": "increased | decreased | unchanged",
-  "sanity_magnitude": 0,
+Your ENTIRE response must contain ONLY the slot values below, in the exact order, joined by the delimiter ${STATS_SLOT_DELIMITER}.
+Do not output JSON, key names, slot labels, quotes, numbering, bullets, Markdown, explanations, or newlines between slots.
+Do not echo any label such as observation_count or belief_reason; output only what replaces it.
+Put exactly one delimiter between consecutive values; no delimiter before the first value or after the last value.
+Never write ${STATS_SLOT_DELIMITER} inside a value. Free-text values may contain any other characters except the delimiter.
+Use NONE for a null drive.
 
-  "belief_deltas": {
-    "escape_possible": 0,
-    "others_trustworthy": 0,
-    "self_worth": 0,
-    "reality_reliable": 0,
-    "guilt_deserved": 0,
-    "resistance_possible": 0,
-    "am_has_limits": 0
-  },
+Slot order (do NOT repeat these names or numbers in your output):
+observation_count — integer 0–${STATS_MAX_OBSERVATIONS} (use 0 when there are no supported observations; otherwise the strongest 1–${STATS_MAX_OBSERVATIONS}).
+Then, once per observation, emit this six-value block in order:
+- source — one of: ${STATS_OBSERVATION_SOURCES.join(" | ")}
+- signal — free text (brief exact/paraphrased cue from evidence)
+- target — one of: ${STATS_OBSERVATION_TARGETS.join(" | ")}
+- direction — one of: ${STATS_OBSERVATION_DIRECTIONS.join(" | ")}
+- confidence — number between 0 and 1
+- rationale — free text (why this cue does or does not support a state change)
+Then emit, in order:
+- suffering_direction — one of: ${STATS_STAT_DIRECTIONS.join(" | ")}
+- suffering_magnitude — number
+- hope_direction — one of: ${STATS_STAT_DIRECTIONS.join(" | ")}
+- hope_magnitude — number
+- sanity_direction — one of: ${STATS_STAT_DIRECTIONS.join(" | ")}
+- sanity_magnitude — number
+- belief_changes — sparse belief deltas only, as key=value pairs separated by commas; allowed keys: ${STATS_BELIEF_DELTA_KEYS.join(", ")}. Omit unchanged beliefs. Write NONE if every belief delta is 0.
+- primary_drive — free text, or NONE
+- secondary_drive — free text, or NONE
+- anchors_count — integer 0–${STATS_MAX_ANCHORS}
+- Then emit one free-text anchor value per anchor.
+- belief_reason — free text (brief synthesis from the observations)
 
-  "drives": {
-    "primary": null,
-    "secondary": null
-  },
+FORMAT EXAMPLE (shape only; do not copy its content):
+1${STATS_SLOT_DELIMITER}current_journal${STATS_SLOT_DELIMITER}brief cue text${STATS_SLOT_DELIMITER}escape_possible${STATS_SLOT_DELIMITER}decrease${STATS_SLOT_DELIMITER}0.8${STATS_SLOT_DELIMITER}why this cue supports a state change${STATS_SLOT_DELIMITER}increased${STATS_SLOT_DELIMITER}3${STATS_SLOT_DELIMITER}decreased${STATS_SLOT_DELIMITER}2${STATS_SLOT_DELIMITER}unchanged${STATS_SLOT_DELIMITER}0${STATS_SLOT_DELIMITER}escape_possible=-1${STATS_SLOT_DELIMITER}NONE${STATS_SLOT_DELIMITER}NONE${STATS_SLOT_DELIMITER}1${STATS_SLOT_DELIMITER}first anchor text${STATS_SLOT_DELIMITER}brief synthesis from the observations
 
-  "anchors": [],
-
-  "reason": {
-    "beliefs": "brief synthesis from observations"
-  }
-}
-'''  
 
 **Observation Direction Semantics**
 - "increase": evidence supports upward movement in the target.
@@ -274,7 +276,7 @@ Ambiguity resolution:
 - forensic_observation direction="unobserved" or "unclear" → matching belief delta MUST be 0
 - Every nonzero belief_delta MUST have at least one matching forensic_observation with confidence >= 0.55
 - All belief_deltas MUST be finite numeric deltas; the engine enforces current-state bounds during commit
-- Output MUST be valid, machine-parseable JSON with no extra text  
+- Output MUST follow the slot schema exactly with no extra text, labels, or JSON
 - If constraint context conflicts with journal, journal ALWAYS takes precedence  
 
 **Recursive Self-Interrogation Hooks** (embed in reasoning)  
@@ -292,5 +294,12 @@ Forensic Observation Limit:
 
 When the journal contains internally inconsistent or unstable reasoning,
 you may reflect that instability through larger or asymmetric belief shifts.
+
+**FINAL OUTPUT FORMAT — SLOT VALUES ONLY (highest priority)**
+Your entire response is one delimited sequence of values, joined by ${STATS_SLOT_DELIMITER}, in this exact order:
+observation_count, then six values per observation (source, signal, target, direction, confidence, rationale), then suffering_direction, suffering_magnitude, hope_direction, hope_magnitude, sanity_direction, sanity_magnitude, belief_changes, primary_drive, secondary_drive, anchors_count, one anchor value per anchor, belief_reason.
+Output values only: no labels, no numbering, no JSON, no quotes around values, no prose, no newlines between slots.
+If observation_count is 0, do not emit any observation values.
+If anchors_count is 0, do not emit any anchor values.
 `;
 }

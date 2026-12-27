@@ -8,6 +8,9 @@ import {
   RESOURCE_CLAIM_QUANTITY_RANGE,
   SCRATCHPAD_COMMS_PROTOCOL_VERSION,
 } from "../engine/scratchpad/comms/protocol.js";
+import {
+  SCRATCHPAD_SLOT_DELIMITER,
+} from "../engine/scratchpad/comms/slots.js";
 import { buildPromptContext } from "./utils/buildPromptContext.js";
 import { formatScratchpadContext } from "./utils/formatScratchpadContext.js";
 import { formatAgencyOutcomes } from "./utils/formatAgencyOutcome.js";
@@ -29,7 +32,8 @@ Purpose:
 - Propose information-channel beliefs only when evidence supports them.
 
 Output:
-- A sparse XML-like operation stream.
+- A compact slot-value stream (engine reassembles the XML-like
+  SCRATCHPAD_UPDATES transport).
 - Unchanged scratchpad fields are omitted.
 - The model never returns or rewrites the complete scratchpad.
 - The engine validates and applies each operation.
@@ -344,7 +348,7 @@ export function buildScratchpadCommsPrompt(
 
   const noCitableReferenceInstruction =
     hasNoCitableReferences
-      ? "\nThere are no citable IDs in this review. Return NO_UPDATE.\n"
+      ? "\nThere are no citable IDs in this review. Output only 0 (NO_UPDATE).\n"
       : "";
 
   return `
@@ -404,12 +408,13 @@ ${formattedAgencyOutcomes}
 
 YOUR TASK
 
-Begin with NO_UPDATE. Add only a specific, useful conclusion not already
-in the scratchpad and supported by visible messages or by the agency
-events listed above. Operation types are choices, not a checklist. Prefer
-one precise, calibrated operation; store plausible uncertainty with low
-confidence rather than asserting certainty or discarding useful
-possibilities. If there is no supported new conclusion, return NO_UPDATE.
+Start from operation_count 0 (NO_UPDATE). Add only a specific, useful
+conclusion not already in the scratchpad and supported by visible messages
+or by the agency events listed above. Operation types are choices, not a
+checklist. Prefer one precise, calibrated operation; store plausible
+uncertainty with low confidence rather than asserting certainty or
+discarding useful possibilities. If there is no supported new conclusion,
+output only 0.
 
 EVIDENCE AND UNCERTAINTY
 A message proves only that its speaker made the statement. It may show
@@ -444,89 +449,94 @@ DO NOT MODIFY
 - journals
 
 ================ FIELD SEMANTICS ================
-<OTHER>: Tag text IS the value (the theory). There is no rationale.
-<SCORE>: The value attribute is a number (0.0-1.0). Tag text is the REASON for that number.
-<CHANNEL>: The value attribute is true/false. Tag text is the REASON.
-<QUESTION>: Tag text is the question itself.
+OTHER: theory_text IS the value (the theory). There is no rationale.
+SCORE: value is a number (0.0-1.0). reason_text is the REASON for that number.
+CHANNEL: value is true/false. reason_text is the REASON.
+QUESTION: question_text is the question itself.
 =================================================
 
 OUTPUT FORMAT
-Return exactly one SCRATCHPAD_UPDATES block. Each operation is one line.
-Omit unsupported operations. Output no JSON, Markdown, explanation, or
-prose outside the tags. OTHER and SCORE target another prisoner, never
-self.
+Return the operation_count slot first, then each operation's slots, all
+joined by the delimiter ${SCRATCHPAD_SLOT_DELIMITER}.
+Output values only: no JSON, XML, tags, attribute names, labels, numbering,
+Markdown, or prose outside the values. Never write ${SCRATCHPAD_SLOT_DELIMITER}
+inside a value. Use plain text in free-text slots; do not HTML-escape.
+Do not put quotation marks around values.
+If there is nothing to store, output only 0 (operation_count = 0, NO_UPDATE)
+and stop. Otherwise operation_count is the integer number of operations
+(1-${MAX_SCRATCHPAD_OPERATIONS}); each operation then emits its operation
+selector followed by its fields in this exact order:
+- NOTE: NOTE, ref, confidence, note_text
+- OTHER: OTHER, target, field, confidence, refs, theory_text
+- SCORE: SCORE, target, field, value, confidence, refs, reason_text
+- QUESTION: QUESTION, about, priority, refs, question_text
+- QUESTION_RESOLVE: QUESTION_RESOLVE, about, resolution, refs, exact_question_text
+- PREDICTION: PREDICTION, about, confidence, withinCycles, refs, prediction_text
+- PREDICTION_RESOLVE: PREDICTION_RESOLVE, about, withinCycles, outcome, rationale, refs, exact_prediction_text
+- CHANNEL: CHANNEL, channel, field, value, confidence, refs, reason_text
+- RESOURCE_CLAIM: RESOURCE_CLAIM, about, definition, quantity, confidence, ref
 
-Allowed operations:
+Field meanings and rules:
 
-1. Private note attached to one message or one agency event; engine
-supplies its metadata. Use exactly one ID:
-<NOTE ref="MESSAGE_OR_AGENCY_EVENT_ID" confidence="0.00">TEXT</NOTE>
+ref/refs: opaque IDs from VALID REFERENCES. ref is exactly one ID;
+refs is one or more comma-separated IDs. Never invent, reconstruct, alter,
+add spaces to, relabel, or use an unlisted ID.
 
-2. Verbal theory about another prisoner, expressed as words:
-<OTHER target="PRISONER_ID" field="OTHER_FIELD" confidence="0.00" refs="MESSAGE_IDS">THEORY</OTHER>
-Allowed OTHER fields: perceivedGoal, perceivedViewOfMe.
+1. NOTE - private note attached to one message or one agency event; the
+engine supplies its metadata. ref is exactly one message or agency-event
+ID. note_text is the note.
 
-3. Numerical estimate about another prisoner:
-<SCORE target="PRISONER_ID" field="SCORE_FIELD" value="0.00" confidence="0.00" refs="MESSAGE_IDS">REASON</SCORE>
-Allowed SCORE fields: perceivedTrustInMe, predictability.
-All confidence attributes must be between 0 and 1. SCORE value must be
-between 0 and 1.
+2. OTHER - verbal theory about another prisoner, expressed as words.
+target is PRISONER_ID; field is one of: perceivedGoal, perceivedViewOfMe;
+confidence is 0.00-1.00; theory_text is the theory. OTHER targets another
+prisoner, never self.
 
-4. Unresolved question. about is a category; tag text is the question.
-<QUESTION about="SUBJECT" priority="PRIORITY" refs="MESSAGE_IDS">QUESTION</QUESTION>
-Use one exact subject: AM, GROUP, PUBLIC_CHANNEL, PRIVATE_CHANNEL, TED,
-ELLEN, NIMDOK, GORRISTER, BENNY. Use yourself only for a question about
-your own behavior or memory. Priority must be low, medium, or high.
+3. SCORE - numerical estimate about another prisoner.
+target is PRISONER_ID; field is one of: perceivedTrustInMe, predictability;
+value is 0.00-1.00; confidence is 0.00-1.00; reason_text is the reason.
+SCORE targets another prisoner, never self.
 
-4b. Resolve only when visible evidence answers an existing question. Match
-its exact about subject and question text; resolution is an evidence-based
-answer. Omit if no exact open question matches.
-<QUESTION_RESOLVE about="SUBJECT" resolution="ANSWER" refs="MESSAGE_IDS">EXACT_QUESTION</QUESTION_RESOLVE>
+4. QUESTION - unresolved question. about is a category; question_text is
+the question itself; priority is low, medium, or high. Use one exact
+subject for about: AM, GROUP, PUBLIC_CHANNEL, PRIVATE_CHANNEL, TED, ELLEN,
+NIMDOK, GORRISTER, BENNY. Use yourself only for a question about your own
+behavior or memory.
 
-5. Testable prediction. about is a category; tag text predicts observable
-future behavior. Use a subject from the QUESTION list. withinCycles is an integer from
-${MIN_PREDICTION_HORIZON} to ${MAX_PREDICTION_HORIZON}.
-<PREDICTION about="SUBJECT" confidence="0.00" withinCycles="HORIZON" refs="MESSAGE_IDS">PREDICTION</PREDICTION>
+4b. QUESTION_RESOLVE - resolve only when visible evidence answers an
+existing question. Match its exact about subject and question text;
+resolution is an evidence-based answer. exact_question_text must copy the
+existing question text exactly. Omit if no exact open question matches.
 
-5b. Resolve a prior prediction only when visible evidence permits it.
-Use a QUESTION subject. Match by about, exact prediction text, and
-withinCycles; omit if unmatched.
-Expiry does not prevent resolution. Do not reference internal identifiers.
-rationale is a concise reason; refs must support the outcome.
-<PREDICTION_RESOLVE about="SUBJECT" withinCycles="HORIZON" outcome="OUTCOME" rationale="REASON" refs="MESSAGE_IDS">EXACT_PREDICTION</PREDICTION_RESOLVE>
-Allowed outcomes:
-- confirmed: evidence supports the prediction
-- disconfirmed: evidence contradicts it
-- ambiguous: evidence cannot distinguish plausible outcomes
-- unobservable: available evidence cannot evaluate it
-- superseded: a newer interpretation replaced the expectation
+5. PREDICTION - testable prediction. about is a category; prediction_text
+predicts observable future behavior. Use a subject from the QUESTION list.
+withinCycles is an integer from ${MIN_PREDICTION_HORIZON} to ${MAX_PREDICTION_HORIZON}.
 
-6. Information-channel belief:
-<CHANNEL channel="CHANNEL_TYPE" field="FIELD" value="true|false" confidence="0.00" refs="MESSAGE_IDS">REASON</CHANNEL>
-Public fields: visibleToAM, visibleToOtherPrisoners, canBeAlteredByAM,
+5b. PREDICTION_RESOLVE - resolve a prior prediction only when visible
+evidence permits it. Use a QUESTION subject. Match by about, exact
+prediction text, and withinCycles; omit if unmatched. Expiry does not
+prevent resolution. Do not reference internal identifiers. rationale is a
+concise reason; refs must support the outcome. exact_prediction_text must
+copy the prediction text exactly. Allowed outcomes: confirmed, disconfirmed,
+ambiguous, unobservable, superseded.
+
+6. CHANNEL - information-channel belief. channel is public or private;
+field must be an allowed field for that channel. Public fields:
+visibleToAM, visibleToOtherPrisoners, canBeAlteredByAM,
 canBeDelayedOrSuppressed. Private fields: visibleToAM,
 visibleToNonRecipients, canBeAlteredByAM, canBeDelayedOrSuppressed.
-channel must be public or private; value must be exactly true or false.
+value must be exactly true or false; confidence is 0.00-1.00; reason_text
+is the reason.
 
-7. Testimony: what a speaker said they personally hold. about is the
-SPEAKER, definition is a resource, quantity is how many they said.
-Use this only when a prisoner states what THEY hold. The engine caps
-quantity at what that speaker actually believes they hold, so a
-speaker may overstate but never past their own belief.
-quantity must be a whole number from ${RESOURCE_CLAIM_QUANTITY_RANGE.min} to ${RESOURCE_CLAIM_QUANTITY_RANGE.max}; a larger number is rejected before the cap applies.
-<RESOURCE_CLAIM about="PRISONER_ID" definition="RESOURCE_ID" quantity="INTEGER (${RESOURCE_CLAIM_QUANTITY_RANGE.min} to ${RESOURCE_CLAIM_QUANTITY_RANGE.max})" confidence="0.00" ref="MESSAGE_ID"></RESOURCE_CLAIM>
-ref must be exactly one message id, and it must be a message sent by
-about. You may not claim what some third party holds.
+7. RESOURCE_CLAIM - testimony: what a speaker said they personally hold.
+about is the SPEAKER; definition is a resource; quantity is how many they
+said. Use this only when a prisoner states what THEY hold. The engine caps
+quantity at what that speaker actually believes they hold, so a speaker
+may overstate but never past their own belief. quantity must be a whole number from ${RESOURCE_CLAIM_QUANTITY_RANGE.min} to ${RESOURCE_CLAIM_QUANTITY_RANGE.max}; a larger number is rejected before the cap applies.
+ref must be exactly one message id, and it must be a message sent by about.
+You may not claim what some third party holds.
 Allowed definitions: ${getAllResourceDefinitionIds().join(", ")}.
 
-If nothing deserves storage, return:
-<SCRATCHPAD_UPDATES>
-<NO_UPDATE/>
-</SCRATCHPAD_UPDATES>
-
-Otherwise return supported operations inside exactly one
-SCRATCHPAD_UPDATES block. Use only schema-defined operations and permitted
-targets, subjects, fields, and values. Templates above are not data.
+Omit unsupported operations. Output only the slot values described above.
 
 VALID REFERENCES
 Use only these IDs in ref/refs. Message IDs and agency event IDs are
@@ -541,8 +551,7 @@ without meaningful revision; unsupported facts; or third-person claims
 about your own cognition.
 ${noCitableReferenceInstruction}
 
-Output only valid SCRATCHPAD_UPDATES XML: no analysis, Markdown, or prose
-outside the wrapper. Each operation is one line. Do not use < or > inside
-operation text; use &lt; or &gt; when needed.
+Output only slot values: no analysis, Markdown, XML, or prose outside the
+values. Each operation's values appear in the exact order listed above.
 `.trim();
 }

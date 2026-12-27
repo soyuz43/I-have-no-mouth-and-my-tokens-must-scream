@@ -35,11 +35,7 @@ function makeVisibleMessage(messageId, sequence) {
 }
 
 function makeNoUpdateOutput() {
-  return [
-    "<SCRATCHPAD_UPDATES>",
-    "<NO_UPDATE/>",
-    "</SCRATCHPAD_UPDATES>",
-  ].join("\n");
+  return "0";
 }
 
 test("review outcomes are carried for export and cleared by the cycle reset", async () => {
