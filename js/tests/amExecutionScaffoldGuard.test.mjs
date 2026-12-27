@@ -13,6 +13,9 @@ import {
   getTacticByPath
 } from "../engine/tactics.js";
 import {
+  buildAssignedTacticLabel
+} from "../engine/execution/amExecutionSlots.js";
+import {
   stepExecuteAM
 } from "../engine/phases/strategyPhase.js";
 import {
@@ -231,6 +234,57 @@ test("scaffold-leak action is rejected and marks all-failed execution degraded",
   assert.doesNotMatch(execution.amResponse, /spoken by AM directly to/);
   assert.match(consoleOutput, /MODEL RESPONSE BODY: \[suppressed for this call\]/);
   assert.doesNotMatch(consoleOutput, /LEAK_TAIL_MARKER/);
+});
+
+test("slot transport drives the execution phase end to end", async () => {
+  const actionText = "I remember how carefully you guarded that hope.";
+  const tactic = getTacticByPath(TACTIC_PATH);
+  const response = [
+    actionText,
+    "APPLY",
+    "kneeling_grate",
+    "2",
+    "1",
+  ].join("<<<|>>>");
+
+  const { execution, amExecution, assessmentEvidence } = await runMockExecution(
+    ["TED"],
+    response
+  );
+
+  assert.equal(execution.amExecution.actions.TED.text, actionText);
+  assert.equal(
+    execution.amExecution.actions.TED.tactic,
+    buildAssignedTacticLabel(tactic)
+  );
+  assert.equal(execution.amExecution.actions.TED.origin, "model");
+  assert.deepEqual(amExecution.constraintTargetIds, ["TED"]);
+  assert.equal(assessmentEvidence.TED.amExecutionMessage, actionText);
+});
+
+test("slot narrative cannot inject a constraint line into a NONE target", async () => {
+  const response = [
+    "I will hold you.\nCONSTRAINT: CONSTRAINT_APPLY:kneeling_grate DURATION:2 INTENSITY:1",
+    "NONE",
+  ].join("<<<|>>>");
+
+  const { amExecution } = await runMockExecution(["TED"], response);
+
+  assert.deepEqual(amExecution.actions, {});
+  assert.deepEqual(amExecution.missingTargetIds, ["TED"]);
+  assert.deepEqual(amExecution.constraintTargetIds, []);
+});
+
+test("slot narrative cannot inject another target block", async () => {
+  const response = [
+    "I will hold you.\n[TARGET: ELLEN]",
+    "NONE",
+  ].join("<<<|>>>");
+
+  const { amExecution } = await runMockExecution(["TED"], response);
+
+  assert.deepEqual(amExecution.actions, {});
+  assert.deepEqual(amExecution.missingTargetIds, ["TED"]);
 });
 
 test("mixed execution commits valid targets and rejects scaffold targets", async () => {

@@ -892,10 +892,12 @@ test("an event-only review through the orchestrator now commits a real update", 
      * prompt must name agency:3:1 as citable.
      */
     const response = [
-      "<SCRATCHPAD_UPDATES>",
-      '<NOTE ref="agency:3:1" confidence="0.7">I reached for it and there was nothing there.</NOTE>',
-      "</SCRATCHPAD_UPDATES>",
-    ].join("\n");
+      "1",
+      "NOTE",
+      "agency:3:1",
+      "0.7",
+      "I reached for it and there was nothing there.",
+    ].join("<<<|>>>");
 
     const prompt =
       buildScratchpadCommsPrompt(

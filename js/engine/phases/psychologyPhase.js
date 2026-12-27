@@ -73,6 +73,7 @@ import {
 } from "../metrics/journalOptimizationMetrics.js";
 
 import { safeExtractJSON } from "../state/utils/safeExtract.js";
+import { canonicalizeStatsSlotResponse } from "../state/statsSlots.js";
 import { logBeliefDistance } from "../state/utils/beliefDistance.js";
 
 
@@ -1833,7 +1834,7 @@ async function runSimJournalInference(prep) {
             {
               role: "user",
               content:
-                "Analyze and output JSON only.",
+                "Analyze and return the slot values only.",
             },
           ],
           2400,
@@ -2634,6 +2635,23 @@ function sanitizeStatsJSON(
     "string"
   ) {
     return sanitizedStatsJson;
+  }
+
+  /*
+   * The stats call may return the compact slot transport instead of
+   * JSON. Reconstruct the canonical JSON shape once here so every
+   * downstream parser, sanitizer, evidence record, and export sees
+   * exactly the shape it saw before the transport changed. Invalid
+   * slot output is left untouched for the legacy extraction ladder.
+   */
+  const canonicalStats =
+    canonicalizeStatsSlotResponse(
+      sanitizedStatsJson
+    );
+
+  if (canonicalStats) {
+    sanitizedStatsJson =
+      JSON.stringify(canonicalStats);
   }
 
   const parsed =

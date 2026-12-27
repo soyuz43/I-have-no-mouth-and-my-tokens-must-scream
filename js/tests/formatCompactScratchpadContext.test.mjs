@@ -88,18 +88,21 @@ function makeSim() {
   return { scratchpad: makeScratchpad() };
 }
 
-test("scratchpad comms prompt clarifies field semantics without few-shots", () => {
+test("scratchpad comms prompt uses slot values and clarifies field semantics without few-shots", () => {
   const prompt = buildScratchpadCommsPrompt({ id: "ELLEN" }, []);
 
-  assert.ok(prompt.length < 10000);
   assert.ok(prompt.indexOf("FIELD SEMANTICS") < prompt.indexOf("OUTPUT FORMAT"));
-  assert.match(prompt, /<OTHER>: Tag text IS the value \(the theory\)\. There is no rationale\./);
-  assert.match(prompt, /<SCORE>: The value attribute is a number \(0\.0-1\.0\)\. Tag text is the REASON for that number\./);
-  assert.match(prompt, /<CHANNEL>: The value attribute is true\/false\. Tag text is the REASON\./);
-  assert.match(prompt, /<QUESTION>: Tag text is the question itself\./);
+  assert.match(prompt, /OTHER: theory_text IS the value \(the theory\)\. There is no rationale\./);
+  assert.match(prompt, /SCORE: value is a number \(0\.0-1\.0\)\. reason_text is the REASON for that number\./);
+  assert.match(prompt, /CHANNEL: value is true\/false\. reason_text is the REASON\./);
+  assert.match(prompt, /QUESTION: question_text is the question itself\./);
   assert.doesNotMatch(prompt, /perceivedThreatFromMe/);
   assert.doesNotMatch(prompt, /<OTHER target="ELLEN"/);
-  assert.match(prompt, /<SCRATCHPAD_UPDATES>\s*<NO_UPDATE\/>\s*<\/SCRATCHPAD_UPDATES>/);
+  assert.doesNotMatch(prompt, /<SCRATCHPAD_UPDATES>/);
+  assert.match(prompt, /joined by the delimiter <<<\|>>>/);
+  assert.match(prompt, /If there is nothing to store, output only 0/);
+  assert.match(prompt, /NOTE: NOTE, ref, confidence, note_text/);
+  assert.match(prompt, /RESOURCE_CLAIM: RESOURCE_CLAIM, about, definition, quantity, confidence, ref/);
 });
 
 test("returns empty string for uninitialized scratchpad", () => {

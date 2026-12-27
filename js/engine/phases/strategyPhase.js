@@ -41,6 +41,11 @@ import {
   initializeTacticRuntime,
   recordTacticRuntimeExecutions
 } from "../execution/tacticRuntime.js";
+import {
+  AM_EXECUTION_SLOT_DELIMITER,
+  buildAssignedTacticLabel,
+  canonicalizeAMExecutionSlotResponse
+} from "../execution/amExecutionSlots.js";
 
 import {
   resolveTacticAssignments
@@ -800,7 +805,41 @@ export async function stepExecuteAM(
       : targets.map((sim) => sim?.id)
   );
 
-  const executionText = String(amResponse ?? "").replace(/\r/g, "");
+  const rawExecutionText = String(amResponse ?? "").replace(/\r/g, "");
+
+  const tacticLabelsById = Object.fromEntries(
+    expectedTargetIds.map((id) => {
+      const tactic = tacticMap?.[id]?.[0];
+
+      return [
+        id,
+        tactic ? buildAssignedTacticLabel(tactic) : ""
+      ];
+    })
+  );
+
+  const canonicalExecutionText =
+    canonicalizeAMExecutionSlotResponse(
+      rawExecutionText,
+      {
+        expectedTargetIds,
+        tacticLabelsById
+      }
+    );
+
+  /*
+   * A response that uses the slot transport but fails validation must
+   * fail closed. Falling back to the legacy parser would let narrative
+   * lines such as [TARGET: ELLEN] or CONSTRAINT: ... be reinterpreted
+   * as engine structure.
+   */
+  const executionText =
+    canonicalExecutionText ??
+    (rawExecutionText.includes(
+      AM_EXECUTION_SLOT_DELIMITER
+    )
+      ? ""
+      : rawExecutionText);
 
   const parsedExecution = parseAMTargets(
     executionText,
@@ -2071,12 +2110,41 @@ function capitalizeFirst(text) {
 
 function parseAMTargets(
   amText,
-  expectedTargetIds = []
+  expectedTargetIds = [],
+  options = {}
 ) {
   const actions = {};
 
-  const raw =
+  const expectedIds =
+    orderedSimIds(
+      expectedTargetIds
+    );
+
+  const original =
     String(amText || "");
+
+  const canonical =
+    canonicalizeAMExecutionSlotResponse(
+      original,
+      {
+        expectedTargetIds: expectedIds,
+        tacticLabelsById:
+          options?.tacticLabelsById ?? {}
+      }
+    );
+
+  /*
+   * Invalid slot transport fails closed rather than falling through to
+   * legacy block heuristics, which could reinterpret narrative text as
+   * target or constraint metadata.
+   */
+  const raw =
+    canonical ??
+    (original.includes(
+      AM_EXECUTION_SLOT_DELIMITER
+    )
+      ? ""
+      : original);
 
   const text = raw
     .replace(/\r/g, "")
@@ -2087,11 +2155,6 @@ function parseAMTargets(
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-
-  const expectedIds =
-    orderedSimIds(
-      expectedTargetIds
-    );
 
   /* ------------------------------------------------------------
      HELPERS

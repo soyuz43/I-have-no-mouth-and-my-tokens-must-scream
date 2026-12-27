@@ -5,6 +5,9 @@ import {
   getScratchpadOperationDefinition,
   normalizeScratchpadOperationTag,
 } from "./protocol.js";
+import {
+  canonicalizeScratchpadCommsSlotResponse,
+} from "./slots.js";
 import { detectPromptScaffoldLeak } from "../../../utils/scaffoldLeakDetector.js";
 
 /*
@@ -652,12 +655,21 @@ export function parseScratchpadCommsOutput(
   repairedOutput,
   { simId = "?", cycle = "?" } = {}
 ) {
-  const source =
+  const rawSource =
     repairedOutput == null
       ? ""
       : String(
           repairedOutput
         ).trim();
+
+  /*
+   * Accept the compact slot transport directly as well as through
+   * repair.js. Legacy XML is unaffected and flows through unchanged.
+   */
+  const source =
+    canonicalizeScratchpadCommsSlotResponse(
+      rawSource
+    ) ?? rawSource;
 
   const wrapper =
     extractScratchpadWrapper(

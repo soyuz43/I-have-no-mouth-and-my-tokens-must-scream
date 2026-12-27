@@ -19,6 +19,7 @@ import {
 import { levenshtein } from "../strategy/extractors/levenshtein.js";
 
 import { safeExtractJSON } from "./utils/safeExtract.js";
+import { canonicalizeStatsSlotResponse } from "./statsSlots.js";
 import { fallbackExtractBeliefDeltas } from "./utils/fallbackBeliefs.js";
 import { safeExtractFields } from "./utils/fieldExtract.js";
 import { G } from "../../core/state.js";
@@ -107,6 +108,17 @@ function hasOwn(object, key) {
     object &&
     Object.prototype.hasOwnProperty.call(object, key)
   );
+}
+
+/*
+ * Read the model's stats transport as an object.
+ *
+ * Slot transport is canonicalized into the legacy JSON shape first;
+ * malformed or legacy JSON still flows through safeExtractJSON and
+ * the existing repair/fallback ladder unchanged.
+ */
+function extractStatsObject(text) {
+  return canonicalizeStatsSlotResponse(text) ?? safeExtractJSON(text);
 }
 
 function getDebugBeliefForensics() {
@@ -746,7 +758,7 @@ export function parseStatDeltas(text, sim) {
     sim?.id ?? "UNKNOWN";
 
   const extractedObject =
-    safeExtractJSON(text);
+    extractStatsObject(text);
 
   const object =
     normalizeKnownStatFields(
@@ -963,7 +975,7 @@ export function parseBeliefUpdates(text, sim) {
   trace.enter("FULL_JSON_READ");
 
   const object =
-    safeExtractJSON(text);
+    extractStatsObject(text);
 
   if (object) {
     trace.success(
@@ -1367,7 +1379,7 @@ export function parseDriveUpdate(
   simId = "UNKNOWN"
 ) {
   const object =
-    safeExtractJSON(text);
+    extractStatsObject(text);
 
   const partial =
     object?.drives
@@ -1442,7 +1454,7 @@ export function parseDriveUpdate(
 
 export function parseAnchorUpdate(text) {
   const object =
-    safeExtractJSON(text);
+    extractStatsObject(text);
 
   let partial = null;
 
