@@ -566,6 +566,9 @@ export function repairScratchpadCommsOutput(
       working
     );
 
+  const slotCanonicalized =
+    Boolean(canonicalSlotOutput);
+
   if (canonicalSlotOutput) {
     working = canonicalSlotOutput;
     changes.push(
@@ -590,30 +593,48 @@ export function repairScratchpadCommsOutput(
     );
   }
 
-  const tagResult =
-    normalizeKnownTags(
-      working
-    );
+  /*
+   * Slot-decoded XML is already engine-built with canonical tag names
+   * and escaped attribute boundaries. Running legacy quote repair over
+   * it would turn curly quotes inside escaped attribute values (for
+   * example a QUESTION_RESOLVE resolution or PREDICTION_RESOLVE
+   * rationale) into straight quotes, breaking the attribute. Skip it
+   * for slot-decoded output; the legacy path keeps it.
+   */
+  let earlyNormalizedTagCount = 0;
+  let earlyNormalizedQuoteCount = 0;
 
-  working =
-    tagResult.text;
+  if (!slotCanonicalized) {
+    const tagResult =
+      normalizeKnownTags(
+        working
+      );
 
-  if (
-    tagResult.normalizedTagCount >
-    0
-  ) {
-    changes.push(
-      "normalized_known_tag_casing"
-    );
-  }
+    working =
+      tagResult.text;
 
-  if (
-    tagResult.normalizedQuoteCount >
-    0
-  ) {
-    changes.push(
-      "normalized_tag_quotes"
-    );
+    earlyNormalizedTagCount =
+      tagResult.normalizedTagCount;
+    earlyNormalizedQuoteCount =
+      tagResult.normalizedQuoteCount;
+
+    if (
+      earlyNormalizedTagCount >
+      0
+    ) {
+      changes.push(
+        "normalized_known_tag_casing"
+      );
+    }
+
+    if (
+      earlyNormalizedQuoteCount >
+      0
+    ) {
+      changes.push(
+        "normalized_tag_quotes"
+      );
+    }
   }
 
   const opening =
@@ -741,40 +762,52 @@ export function repairScratchpadCommsOutput(
     }
   }
 
-  /*
-   * Run tag normalization again because wrapper construction may
-   * have retained lowercase operation tags from extracted text.
-   */
-  const finalTagResult =
-    normalizeKnownTags(
-      repaired
-    );
+  let finalNormalizedTagCount = 0;
+  let finalNormalizedQuoteCount = 0;
 
-  repaired =
-    finalTagResult.text.trim();
+  if (!slotCanonicalized) {
+    /*
+     * Run tag normalization again because wrapper construction may
+     * have retained lowercase operation tags from extracted text.
+     */
+    const finalTagResult =
+      normalizeKnownTags(
+        repaired
+      );
 
-  if (
-    finalTagResult.normalizedTagCount >
-    0 &&
-    !changes.includes(
-      "normalized_known_tag_casing"
-    )
-  ) {
-    changes.push(
-      "normalized_known_tag_casing"
-    );
-  }
+    repaired =
+      finalTagResult.text.trim();
 
-  if (
-    finalTagResult.normalizedQuoteCount >
-    0 &&
-    !changes.includes(
-      "normalized_tag_quotes"
-    )
-  ) {
-    changes.push(
-      "normalized_tag_quotes"
-    );
+    finalNormalizedTagCount =
+      finalTagResult.normalizedTagCount;
+    finalNormalizedQuoteCount =
+      finalTagResult.normalizedQuoteCount;
+
+    if (
+      finalNormalizedTagCount >
+      0 &&
+      !changes.includes(
+        "normalized_known_tag_casing"
+      )
+    ) {
+      changes.push(
+        "normalized_known_tag_casing"
+      );
+    }
+
+    if (
+      finalNormalizedQuoteCount >
+      0 &&
+      !changes.includes(
+        "normalized_tag_quotes"
+      )
+    ) {
+      changes.push(
+        "normalized_tag_quotes"
+      );
+    }
+  } else {
+    repaired = repaired.trim();
   }
 
   return {
@@ -801,12 +834,12 @@ export function repairScratchpadCommsOutput(
         entityTagResult.decodedTagCount,
 
       normalizedTagCount:
-        tagResult.normalizedTagCount +
-        finalTagResult.normalizedTagCount,
+        earlyNormalizedTagCount +
+        finalNormalizedTagCount,
 
       normalizedQuoteCount:
-        tagResult.normalizedQuoteCount +
-        finalTagResult.normalizedQuoteCount,
+        earlyNormalizedQuoteCount +
+        finalNormalizedQuoteCount,
 
       wrapperFound,
       wrapperConstructed,

@@ -73,8 +73,32 @@ export function buildAssignedTacticLabel(tactic) {
   return `[${category}/${subcategory}] ${title}`;
 }
 
+/*
+ * Legacy execution control syntax inside narrative_text would be
+ * re-parsed as engine-owned structure after reassembly: bracket target
+ * tags can redirect the block, and TACTIC/CONSTRAINT/TARGET lines can
+ * override the engine-supplied tactic, mode, or constraint. Reject the
+ * slot response instead of allowing the narrative to forge structure.
+ */
+const LEGACY_CONTROL_SYNTAX_PATTERNS = Object.freeze([
+  /\[\s*\/?\s*TARGET\b[^\]]*\]/i,
+  /\btarget\s*:/i,
+  /\btactic(?:_used)?\s*:/i,
+  /\baction\s*:/i,
+  /^\s*constraint(?:\s*[:_]\s*|\s+)/i,
+]);
+
+function narrativeContainsLegacyControlSyntax(narrative) {
+  return String(narrative ?? "")
+    .split(/\r?\n/)
+    .some((line) =>
+      LEGACY_CONTROL_SYNTAX_PATTERNS.some((pattern) => pattern.test(line))
+    );
+}
+
 function normalizeConstraintInputSlot(raw) {
   const trimmed = String(raw ?? "").trim();
+  if (/[\r\n]/.test(trimmed)) return null;
   if (!trimmed) return "1";
 
   const upper = trimmed.toUpperCase();
@@ -126,27 +150,35 @@ export function canonicalizeAMExecutionSlotResponse(
     const modeRaw = take();
 
     if (narrative === undefined || modeRaw === undefined) return null;
+    if (narrativeContainsLegacyControlSyntax(narrative)) return null;
 
     const mode = modeRaw.trim().toUpperCase();
     let constraintLine = "CONSTRAINT_NONE";
 
     if (CONSTRAINT_APPLY_MODES.has(mode)) {
-      const constraintId = take();
+      const constraintIdRaw = take();
       const durationRaw = take();
       const intensityRaw = take();
 
       if (
-        constraintId === undefined ||
+        constraintIdRaw === undefined ||
         durationRaw === undefined ||
         intensityRaw === undefined
       ) {
         return null;
       }
 
+      const constraintId = constraintIdRaw.trim();
+      if (!constraintId || /[\r\n]/.test(constraintId)) return null;
+
+      const duration = normalizeConstraintInputSlot(durationRaw);
+      const intensity = normalizeConstraintInputSlot(intensityRaw);
+      if (duration === null || intensity === null) return null;
+
       constraintLine =
-        `CONSTRAINT_APPLY:${constraintId.trim()} ` +
-        `DURATION:${normalizeConstraintInputSlot(durationRaw)} ` +
-        `INTENSITY:${normalizeConstraintInputSlot(intensityRaw)}`;
+        `CONSTRAINT_APPLY:${constraintId} ` +
+        `DURATION:${duration} ` +
+        `INTENSITY:${intensity}`;
     } else if (!CONSTRAINT_NONE_MODES.has(mode)) {
       return null;
     }

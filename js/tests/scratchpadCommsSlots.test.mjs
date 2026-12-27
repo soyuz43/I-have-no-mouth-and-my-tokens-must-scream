@@ -21,6 +21,9 @@ import {
 import {
   parseScratchpadCommsOutput,
 } from "../engine/scratchpad/comms/parse.js";
+import {
+  validateScratchpadCommsOperations,
+} from "../engine/scratchpad/comms/validate.js";
 
 function slot(values) {
   return values.join(SCRATCHPAD_SLOT_DELIMITER);
@@ -214,6 +217,71 @@ test("canonicalizer rejects malformed slot transports", () => {
     ),
     null
   );
+});
+
+test("curly quotes in slot attribute values survive repair, parsing, and validation", () => {
+  const resolution = "She said “yes” to me.";
+  const rationale = "She said “yes” at once.";
+  const questionText = "Did Ellen receive the message?";
+  const predictionText = "She will answer.";
+
+  const text = slot([
+    "2",
+    "QUESTION_RESOLVE", "ELLEN", resolution, "C0-M000001", questionText,
+    "PREDICTION_RESOLVE", "ELLEN", "3", "confirmed", rationale, "C0-M000001", predictionText,
+  ]);
+
+  const { parsedResult } = parseViaRepair(text);
+  assert.equal(parsedResult.status, "success");
+
+  const questionResolve = parsedResult.operations.find(
+    (operation) => operation.tag === "QUESTION_RESOLVE"
+  );
+  const predictionResolve = parsedResult.operations.find(
+    (operation) => operation.tag === "PREDICTION_RESOLVE"
+  );
+
+  assert.equal(questionResolve.attributes.resolution, resolution);
+  assert.equal(questionResolve.text, questionText);
+  assert.equal(predictionResolve.attributes.rationale, rationale);
+  assert.equal(predictionResolve.text, predictionText);
+
+  const evidence = [{
+    messageId: "C0-M000001",
+    sequence: 1,
+    cycle: 0,
+    kind: "MESSAGE",
+    from: "ELLEN",
+    to: ["TED"],
+    text: "hello",
+    visibility: "public",
+    intent: null,
+    rawIntent: null,
+    normalizedIntent: null,
+    intentParseStatus: null,
+    autonomous: false,
+    rumor: false,
+  }];
+
+  const validationResult = validateScratchpadCommsOperations({
+    simId: "TED",
+    parsedResult,
+    evidence,
+  });
+
+  assert.equal(validationResult.status, "success");
+  assert.equal(validationResult.rejected.length, 0);
+  assert.equal(validationResult.accepted.length, 2);
+
+  const acceptedQuestion = validationResult.accepted.find(
+    (operation) => operation.type === "question_resolve"
+  );
+  const acceptedPrediction = validationResult.accepted.find(
+    (operation) => operation.type === "prediction_resolve"
+  );
+
+  assert.equal(acceptedQuestion.resolution, resolution);
+  assert.equal(acceptedPrediction.rationale, rationale);
 });
 
 test("legacy XML remains supported as the repair-ladder fallback", () => {

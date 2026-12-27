@@ -42,6 +42,7 @@ import {
   recordTacticRuntimeExecutions
 } from "../execution/tacticRuntime.js";
 import {
+  AM_EXECUTION_SLOT_DELIMITER,
   buildAssignedTacticLabel,
   canonicalizeAMExecutionSlotResponse
 } from "../execution/amExecutionSlots.js";
@@ -817,14 +818,28 @@ export async function stepExecuteAM(
     })
   );
 
-  const executionText =
+  const canonicalExecutionText =
     canonicalizeAMExecutionSlotResponse(
       rawExecutionText,
       {
         expectedTargetIds,
         tacticLabelsById
       }
-    ) ?? rawExecutionText;
+    );
+
+  /*
+   * A response that uses the slot transport but fails validation must
+   * fail closed. Falling back to the legacy parser would let narrative
+   * lines such as [TARGET: ELLEN] or CONSTRAINT: ... be reinterpreted
+   * as engine structure.
+   */
+  const executionText =
+    canonicalExecutionText ??
+    (rawExecutionText.includes(
+      AM_EXECUTION_SLOT_DELIMITER
+    )
+      ? ""
+      : rawExecutionText);
 
   const parsedExecution = parseAMTargets(
     executionText,
@@ -2108,7 +2123,7 @@ function parseAMTargets(
   const original =
     String(amText || "");
 
-  const raw =
+  const canonical =
     canonicalizeAMExecutionSlotResponse(
       original,
       {
@@ -2116,7 +2131,20 @@ function parseAMTargets(
         tacticLabelsById:
           options?.tacticLabelsById ?? {}
       }
-    ) ?? original;
+    );
+
+  /*
+   * Invalid slot transport fails closed rather than falling through to
+   * legacy block heuristics, which could reinterpret narrative text as
+   * target or constraint metadata.
+   */
+  const raw =
+    canonical ??
+    (original.includes(
+      AM_EXECUTION_SLOT_DELIMITER
+    )
+      ? ""
+      : original);
 
   const text = raw
     .replace(/\r/g, "")
