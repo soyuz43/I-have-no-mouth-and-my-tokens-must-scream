@@ -260,6 +260,116 @@ test("canonicalizer rejects malformed slot transports", () => {
   );
 });
 
+test("canonicalizer tolerates leading and trailing delimiter artifacts", () => {
+  const valid = slot([
+    "Ted sentence one. Ted sentence two.",
+    "NONE",
+    "Ellen sentence one. Ellen sentence two.",
+    "NONE",
+  ]);
+
+  for (const text of [
+    `${AM_EXECUTION_SLOT_DELIMITER}${valid}`,
+    `${valid}${AM_EXECUTION_SLOT_DELIMITER}`,
+    `${AM_EXECUTION_SLOT_DELIMITER}${valid}${AM_EXECUTION_SLOT_DELIMITER}`,
+  ]) {
+    const canonical = canonicalizeAMExecutionSlotResponse(text, {
+      expectedTargetIds: TARGETS,
+      tacticLabelsById: TACTIC_LABELS,
+    });
+
+    assert.ok(canonical, "leading/trailing delimiter artifact should be tolerated");
+  }
+});
+
+test("canonicalizer tolerates a single outer code fence", () => {
+  const valid = slot([
+    "Ted sentence one. Ted sentence two.",
+    "NONE",
+    "Ellen sentence one. Ellen sentence two.",
+    "NONE",
+  ]);
+  const fenced = ["```", valid, "```"].join("\n");
+
+  const canonical = canonicalizeAMExecutionSlotResponse(fenced, {
+    expectedTargetIds: TARGETS,
+    tacticLabelsById: TACTIC_LABELS,
+  });
+
+  assert.ok(canonical);
+  assert.ok(canonical.includes("Ted sentence one."));
+});
+
+test("canonicalizer preserves an empty trailing intensity slot", () => {
+  const text = slot([
+    "Ted sentence one. Ted sentence two.",
+    "NONE",
+    "Ellen sentence one. Ellen sentence two.",
+    "APPLY",
+    "kneeling_grate",
+    "2",
+    "",
+  ]);
+
+  const canonical = canonicalizeAMExecutionSlotResponse(text, {
+    expectedTargetIds: TARGETS,
+    tacticLabelsById: TACTIC_LABELS,
+  });
+
+  assert.ok(canonical);
+  assert.ok(canonical.includes("DURATION:2 INTENSITY:1"));
+});
+
+test("canonicalizer reports rejection diagnostics", () => {
+  const diagnostics = {};
+
+  assert.equal(
+    canonicalizeAMExecutionSlotResponse(
+      slot(["Ted sentence.", "MAYBE", "Ellen sentence.", "NONE"]),
+      {
+        expectedTargetIds: TARGETS,
+        tacticLabelsById: TACTIC_LABELS,
+        diagnostics,
+      }
+    ),
+    null
+  );
+  assert.equal(diagnostics.reason, "unknown_constraint_mode");
+  assert.equal(diagnostics.targetId, "TED");
+
+  const controlDiagnostics = {};
+
+  assert.equal(
+    canonicalizeAMExecutionSlotResponse(
+      slot(["I will hold you.\n[TARGET: ELLEN]", "NONE"]),
+      {
+        expectedTargetIds: ["TED"],
+        tacticLabelsById: TACTIC_LABELS,
+        diagnostics: controlDiagnostics,
+      }
+    ),
+    null
+  );
+  assert.equal(controlDiagnostics.reason, "narrative_control_syntax");
+  assert.equal(controlDiagnostics.targetId, "TED");
+
+  const countDiagnostics = {};
+
+  assert.equal(
+    canonicalizeAMExecutionSlotResponse(
+      slot(["Ted sentence.", "NONE", "Ellen sentence.", "NONE", "surplus"]),
+      {
+        expectedTargetIds: TARGETS,
+        tacticLabelsById: TACTIC_LABELS,
+        diagnostics: countDiagnostics,
+      }
+    ),
+    null
+  );
+  assert.equal(countDiagnostics.reason, "slot_count_mismatch");
+  assert.equal(countDiagnostics.slotCount, 5);
+});
+
 test("legacy execution blocks remain supported by parseAMTargets", () => {
   const legacy = [
     "[TARGET: TED]",

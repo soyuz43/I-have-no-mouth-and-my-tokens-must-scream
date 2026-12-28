@@ -32,7 +32,8 @@
 //
 // Free-text slots:
 //   - narrative_text: exactly 2-3 sentences spoken by AM to the target;
-//     any text except the reserved delimiter (may contain newlines)
+//     any text except the reserved delimiter and legacy execution control
+//     syntax (may contain newlines)
 //
 // Derived/default fields (engine fills; model never emits them):
 //   - target IDs and their order
@@ -44,9 +45,10 @@
 //   narrative_text, constraint_mode,
 //   then if constraint_mode is APPLY: constraint_id, duration, intensity.
 //
-// Transport shape validation only (slot counts and selector values);
-// constraint-id resolution, clamping, and all downstream target parsing
-// remain in the existing parseAMTargets / constraint parser layers.
+// Transport shape validation only (slot counts, selector values, and
+// narrative control-syntax rejection); constraint-id resolution, clamping,
+// and all downstream target parsing remain in the existing parseAMTargets /
+// constraint parser layers.
 
 export const AM_EXECUTION_SLOT_DELIMITER = "<<<|>>>";
 
@@ -114,27 +116,70 @@ function normalizeConstraintInputSlot(raw) {
   return trimmed;
 }
 
+function stripOuterCodeFence(text) {
+  const trimmed = String(text ?? "").trim();
+
+  if (
+    trimmed.length < 6 ||
+    !trimmed.startsWith("```") ||
+    !trimmed.endsWith("```")
+  ) {
+    return trimmed;
+  }
+
+  return trimmed
+    .replace(/^```[a-zA-Z0-9_-]*[ \t]*\r?\n?/, "")
+    .replace(/\r?\n?```$/, "")
+    .trim();
+}
+
+function rejectSlotResponse(diagnostics, reason, details = {}) {
+  if (diagnostics && typeof diagnostics === "object") {
+    diagnostics.reason = reason;
+    Object.assign(diagnostics, details);
+  }
+
+  return null;
+}
+
 /**
  * Reconstruct the legacy AM execution block transport from the delimited
- * slot transport. Returns null when input is not valid slot output so
- * callers can fall back to the existing parseAMTargets recovery ladder.
+ * slot transport. Returns null when input is not valid slot output.
+ *
+ * Pass a `diagnostics` object to receive a machine-readable `reason` (and
+ * target/count details when available) explaining why validation failed.
  */
 export function canonicalizeAMExecutionSlotResponse(
   text,
   {
     expectedTargetIds = [],
     tacticLabelsById = {},
+    diagnostics = null,
   } = {}
 ) {
-  if (typeof text !== "string") return null;
-  if (!text.includes(AM_EXECUTION_SLOT_DELIMITER)) return null;
-  if (!Array.isArray(expectedTargetIds) || expectedTargetIds.length === 0) {
-    return null;
+  if (typeof text !== "string") {
+    return rejectSlotResponse(diagnostics, "not_string");
   }
 
-  const values = text
+  const normalizedText = stripOuterCodeFence(text);
+
+  if (!normalizedText.includes(AM_EXECUTION_SLOT_DELIMITER)) {
+    return rejectSlotResponse(diagnostics, "missing_delimiter");
+  }
+
+  if (!Array.isArray(expectedTargetIds) || expectedTargetIds.length === 0) {
+    return rejectSlotResponse(diagnostics, "no_expected_targets");
+  }
+
+  const values = normalizedText
     .split(AM_EXECUTION_SLOT_DELIMITER)
     .map((value) => value.trim());
+
+  // Tolerate a leading delimiter artifact; a delimiter before the first
+  // value is forbidden by the prompt but carries no semantic ambiguity.
+  if (values.length > 1 && values[0] === "") {
+    values.shift();
+  }
 
   let cursor = 0;
 
@@ -149,8 +194,18 @@ export function canonicalizeAMExecutionSlotResponse(
     const narrative = take();
     const modeRaw = take();
 
-    if (narrative === undefined || modeRaw === undefined) return null;
-    if (narrativeContainsLegacyControlSyntax(narrative)) return null;
+    if (narrative === undefined || modeRaw === undefined) {
+      return rejectSlotResponse(diagnostics, "truncated_slots", {
+        targetId,
+        slotCount: values.length,
+      });
+    }
+
+    if (narrativeContainsLegacyControlSyntax(narrative)) {
+      return rejectSlotResponse(diagnostics, "narrative_control_syntax", {
+        targetId,
+      });
+    }
 
     const mode = modeRaw.trim().toUpperCase();
     let constraintLine = "CONSTRAINT_NONE";
@@ -165,22 +220,37 @@ export function canonicalizeAMExecutionSlotResponse(
         durationRaw === undefined ||
         intensityRaw === undefined
       ) {
-        return null;
+        return rejectSlotResponse(diagnostics, "truncated_apply_slots", {
+          targetId,
+          slotCount: values.length,
+        });
       }
 
       const constraintId = constraintIdRaw.trim();
-      if (!constraintId || /[\r\n]/.test(constraintId)) return null;
+      if (!constraintId || /[\r\n]/.test(constraintId)) {
+        return rejectSlotResponse(diagnostics, "invalid_constraint_id", {
+          targetId,
+        });
+      }
 
       const duration = normalizeConstraintInputSlot(durationRaw);
       const intensity = normalizeConstraintInputSlot(intensityRaw);
-      if (duration === null || intensity === null) return null;
+      if (duration === null || intensity === null) {
+        return rejectSlotResponse(
+          diagnostics,
+          "invalid_duration_or_intensity",
+          { targetId }
+        );
+      }
 
       constraintLine =
         `CONSTRAINT_APPLY:${constraintId} ` +
         `DURATION:${duration} ` +
         `INTENSITY:${intensity}`;
     } else if (!CONSTRAINT_NONE_MODES.has(mode)) {
-      return null;
+      return rejectSlotResponse(diagnostics, "unknown_constraint_mode", {
+        targetId,
+      });
     }
 
     const tacticLabel = String(tacticLabelsById[targetId] ?? "");
@@ -196,7 +266,18 @@ export function canonicalizeAMExecutionSlotResponse(
     );
   }
 
-  if (cursor !== values.length) return null;
+  // Tolerate trailing delimiter artifacts. An empty intensity slot is
+  // consumed above, so any empty values left here are transport noise.
+  while (cursor < values.length && values[cursor] === "") {
+    cursor += 1;
+  }
+
+  if (cursor !== values.length) {
+    return rejectSlotResponse(diagnostics, "slot_count_mismatch", {
+      expectedTargetCount: expectedTargetIds.length,
+      slotCount: values.length,
+    });
+  }
 
   return blocks.join("\n\n");
 }

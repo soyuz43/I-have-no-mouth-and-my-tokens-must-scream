@@ -503,14 +503,16 @@ EFFECTS: suffering ${constraint.effects?.suffering_delta ?? 0} | hope ${constrai
 
 
   const outputValueTemplate = [
-    `Return values only, joined by ${AM_EXECUTION_SLOT_DELIMITER}.`,
+    `Your ENTIRE response must contain ONLY the slot values below, in the exact order, joined by ${AM_EXECUTION_SLOT_DELIMITER}.`,
+    "Do not output JSON, key names, slot labels, quotes, numbering, bullets, Markdown, explanations, or prose outside the values.",
+    "Do not echo any label such as narrative_text, constraint_mode, constraint_id, duration, or intensity; output only what replaces it.",
+    `Put exactly one delimiter between consecutive values; no delimiter before the first value or after the last value. Never write ${AM_EXECUTION_SLOT_DELIMITER} inside a value.`,
     "For each authorized target, in the exact order above, emit:",
-    "1. narrative_text - exactly 2-3 complete sentences spoken by AM directly to that target; that target is the listener, never the speaker; use \"you\" and \"your\" only for that target; do not write the target's response.",
-    "2. constraint_mode - NONE or APPLY",
-    "3. Only when constraint_mode is APPLY, immediately emit these three values in order: constraint_id, duration, intensity.",
-    "Do not write target IDs, [TARGET] tags, TACTIC lines, CONSTRAINT lines, labels, JSON, Markdown, or prose outside the values.",
-    `Never write ${AM_EXECUTION_SLOT_DELIMITER} inside a value. Free-text narrative may contain any other characters, including newlines.`,
-    "No delimiter before the first value or after the last value."
+    "- narrative_text — exactly 2-3 complete sentences spoken by AM directly to that target; that target is the listener, never the speaker; use \"you\" and \"your\" only for that target; do not write the target's response.",
+    "- constraint_mode — NONE or APPLY.",
+    "- Only when constraint_mode is APPLY, immediately emit these three values in order: constraint_id, duration, intensity.",
+    "Do not write target IDs, [TARGET] tags, TACTIC lines, CONSTRAINT lines, or labels.",
+    "Free-text narrative may contain newlines, but must not contain the delimiter, bracketed [TARGET] or [/TARGET] tags, or legacy control labels (TARGET:, TACTIC:, ACTION:, or a line starting with CONSTRAINT)."
   ].join("\n");
 
   // ------------------------------------------------------------
