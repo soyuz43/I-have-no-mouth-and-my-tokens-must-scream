@@ -287,6 +287,25 @@ test("slot narrative cannot inject another target block", async () => {
   assert.deepEqual(amExecution.missingTargetIds, ["TED"]);
 });
 
+test("invalid slot transport logs a rejection reason and fails closed", async () => {
+  const response = [
+    "I will hold you.",
+    "MAYBE",
+  ].join("<<<|>>>");
+
+  const { amExecution, consoleOutput } = await runMockExecution(
+    ["TED"],
+    response
+  );
+
+  assert.deepEqual(amExecution.actions, {});
+  assert.deepEqual(amExecution.missingTargetIds, ["TED"]);
+  assert.match(
+    consoleOutput,
+    /\[AM EXECUTION\]\[SLOT TRANSPORT REJECTED\]/
+  );
+});
+
 test("mixed execution commits valid targets and rejects scaffold targets", async () => {
   const validText = "Your silence has become more revealing than your protests.";
   const scaffold =

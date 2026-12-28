@@ -784,6 +784,11 @@ export async function stepExecuteAM(
   } catch (error) {
     amResponse =
       `[AM error: ${error.message}]`;
+
+    console.error(
+      "[AM EXECUTION] model call failed:",
+      error?.message ?? error
+    );
   } finally {
     removeThinking(amThink);
   }
@@ -818,12 +823,15 @@ export async function stepExecuteAM(
     })
   );
 
+  const slotDiagnostics = {};
+
   const canonicalExecutionText =
     canonicalizeAMExecutionSlotResponse(
       rawExecutionText,
       {
         expectedTargetIds,
-        tacticLabelsById
+        tacticLabelsById,
+        diagnostics: slotDiagnostics
       }
     );
 
@@ -833,11 +841,29 @@ export async function stepExecuteAM(
    * lines such as [TARGET: ELLEN] or CONSTRAINT: ... be reinterpreted
    * as engine structure.
    */
+  const usesSlotTransport = rawExecutionText.includes(
+    AM_EXECUTION_SLOT_DELIMITER
+  );
+
+  if (canonicalExecutionText === null && usesSlotTransport) {
+    console.warn(
+      "[AM EXECUTION][SLOT TRANSPORT REJECTED]",
+      {
+        reason: slotDiagnostics.reason ?? "unknown",
+        expectedTargetCount: expectedTargetIds.length,
+        slotCount: rawExecutionText.split(
+          AM_EXECUTION_SLOT_DELIMITER
+        ).length,
+        ...(slotDiagnostics.targetId
+          ? { targetId: slotDiagnostics.targetId }
+          : {})
+      }
+    );
+  }
+
   const executionText =
     canonicalExecutionText ??
-    (rawExecutionText.includes(
-      AM_EXECUTION_SLOT_DELIMITER
-    )
+    (usesSlotTransport
       ? ""
       : rawExecutionText);
 
